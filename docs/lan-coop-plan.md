@@ -41,7 +41,7 @@ These hold for all further work; changing one is a design change, note it here.
 - [ ] **Step 8: Polish** (in progress). Done: 8a in-wave visuals and aim, 8b lobby layout. Open: [Polish](#polish), [Performance](#performance), [Tests](#tests).
 - [ ] **Step 9: Feature additions.** [Lobby settings](#lobby-settings), [Features](#features).
 - [x] **Port to Brotato 1.2.0.1 and Primal Dread** (2026-11-05, release 2.0.0). [game-1.2.0.1-migration.md](game-1.2.0.1-migration.md).
-- [x] **Update to Brotato 1.2.0.6** (2026-12-13). [game-1.2.0.6-update.md](game-1.2.0.6-update.md).
+- [x] **Update to Brotato 1.2.0.6** (2026-12-13, release 2.1.0). [game-1.2.0.6-update.md](game-1.2.0.6-update.md).
 
 Milestones:
 - [x] 1 docs, 2 connect, 3 synced start, 4 full wave, 5 between waves

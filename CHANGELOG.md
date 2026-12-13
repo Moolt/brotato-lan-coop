@@ -4,8 +4,10 @@ What each release changed, for players. The newest release is at the top. Each r
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-13
+
 ### Changed
-- Works with Brotato **1.2.0.6** and no longer with 1.2.0.1 (the last release for 1.2.0.1 is 2.0.0). Everyone in a session needs the same game and mod version.
+- Works with Brotato **1.2.0.6** and no longer with 1.2.0.1 (the last release for 1.2.0.1 is 2.0.0). Everyone in a session needs 1.2.0.6 and mod version 2.1.0.
 - The host's new switches for curse and evolution (item sets page) apply to everyone in the session. Characters and starting weapons that need a switched-off one don't show in the lobby.
 
 ### Fixed
@@ -164,7 +166,8 @@ What each release changed, for players. The newest release is at the top. Each r
 ### Added
 - First release: LAN multiplayer for up to 12 players, one per PC. Host or join from the main menu (discovered games or by IP), a lobby with characters, weapons and ready-up, a larger arena and more enemies as more players join, and upgrades and shop on each machine between waves.
 
-[Unreleased]: https://github.com/Moolt/brotato-lan-coop/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/Moolt/brotato-lan-coop/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/Moolt/brotato-lan-coop/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/Moolt/brotato-lan-coop/compare/v1.12.3...v2.0.0
 [1.12.3]: https://github.com/Moolt/brotato-lan-coop/compare/v1.12.2...v1.12.3
 [1.12.2]: https://github.com/Moolt/brotato-lan-coop/compare/v1.12.1...v1.12.2
