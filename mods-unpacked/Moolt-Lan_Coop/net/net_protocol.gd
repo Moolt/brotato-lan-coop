@@ -4,7 +4,7 @@ extends Reference
 # Bump PROTOCOL_VERSION whenever an RPC signature or message layout changes.
 
 const MOD_ID: = "Moolt-Lan_Coop"
-const PROTOCOL_VERSION: = 26
+const PROTOCOL_VERSION: = 27
 
 const DEFAULT_PORT: = 24567
 const DISCOVERY_PORT: = DEFAULT_PORT + 1
@@ -199,6 +199,9 @@ static func default_lobby_settings() -> Dictionary:
 		# The host's active item sets (ProgressData.active_update_data); they apply to the whole
 		# session, see get_valid_item_sets.
 		"item_sets": [], 
+		# The same for the DLC stats (curse, evolution; ProgressData.active_dlc_stats), which the
+		# item sets page switches on their own since 1.2.0.6, see get_valid_dlc_stats.
+		"dlc_stats": [], 
 	}
 
 
@@ -211,6 +214,17 @@ static func get_valid_item_sets(item_sets) -> Array:
 	for update_data in ItemService.update_data_list:
 		if update_data != null and item_sets.has(update_data.id) and ProgressData.is_update_data_available(update_data):
 			result.append(update_data.id)
+	return result
+
+
+# The DLC stats in dlc_stats whose item set is among item_sets (valid ones), in vanilla's order.
+static func get_valid_dlc_stats(dlc_stats, item_sets: Array) -> Array:
+	var result: = []
+	if typeof(dlc_stats) != TYPE_ARRAY:
+		return result
+	for dlc_stat in ProgressData.DLC_STAT_ITEM_SETS:
+		if dlc_stats.has(dlc_stat) and item_sets.has(ProgressData.DLC_STAT_ITEM_SETS[dlc_stat]):
+			result.append(dlc_stat)
 	return result
 
 

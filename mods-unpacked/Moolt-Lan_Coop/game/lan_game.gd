@@ -69,6 +69,20 @@ static func get_consumable(consumable_id: String) -> Resource:
 	return null
 
 
+# A consumable by id with the run's own sprite, as vanilla drops it: fruit and crates look different
+# in the Abyss and the jungle (BackgroundData, the same on every peer). Null if unknown.
+static func get_zone_consumable(consumable_id: String) -> Resource:
+	var consumable_data = get_consumable(consumable_id)
+	if consumable_data == null or RunData.current_background == null:
+		return consumable_data
+	var icon: Texture = RunData.current_background.get_zone_consumable_sprite(consumable_data)
+	if icon == consumable_data.icon:
+		return consumable_data
+	consumable_data = consumable_data.duplicate()
+	consumable_data.icon = icon
+	return consumable_data
+
+
 # The lobby name of a player, "" outside a session.
 static func get_player_name(player_index: int) -> String:
 	var lan_net = get_lan_net()

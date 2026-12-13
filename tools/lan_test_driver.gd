@@ -82,6 +82,10 @@ extends Node
 #         both log the synced player projectiles (id, velocity angle, boomerang phase)
 #   (host) ITEMS=id,id: at t=16 those items (or weapons, into free slots) for players 0 and 1; 5 s into the next wave both
 #         sides log pets, structures and entities without a net id (as PET_TEST)
+#   (host) DLC_STATS_OFF=curse,evolution: switches those DLC stats off before hosting (in memory)
+#   (host and join) EAT_TEST=1: from 3 s into a wave the host drops a fruit next to every hungry
+#         hungry dinosaur each second (ITEMS=item_hungry_hungry_dinosaur WAVES=2); both log the
+#         fruits eaten and sizes, fruit sprites and sticky grenades (eat line)
 #   (host) PET_TEST=1: at t=16 a pet item for player 0 and 1; 5 s into the next wave both sides
 #         log every pet (owner, position, net id)
 #   (host) HOST_DIES=1: the host also dies at t=18 (with the fake; in Team Race their team is out).
@@ -241,6 +245,11 @@ func first_element(grid, nth: = 0):
 # Client in the lobby: the settings summary and the read-only settings page (dropdowns open,
 # every choice disabled; picking one changes nothing).
 func client_settings_check(lobby) -> void :
+	# The host may have started the wave within the second since the pick: the lobby is gone then, and
+	# a call on null crashes the release engine (0xC0000005).
+	if not is_instance_valid(lobby) or not lobby.is_inside_tree():
+		print("[TEST] client_settings skipped, the lobby is gone")
+		return
 	print("[TEST] client_settings button=", lobby._settings_button.visible, " hint='", lobby._hint_label.text, "' hint_visible=", lobby._hint_label.visible, " summary='", lobby._settings_label.text, "'")
 	shot("client_lobby")
 	lobby._settings_button.emit_signal("pressed")
@@ -311,7 +320,7 @@ func pick_and_ready(lobby, nth: = 0) -> void :
 	for w in LobbyRules.get_all_starting_choices(LobbyRules.get_character(net.get_local_player().character_id)):
 		if not shown_weapons.has(w.my_id):
 			hidden_weapons.append(w.my_id)
-	print("[TEST] lobby_item_sets ", ProgressData.active_update_data, " hidden_characters=", hidden, " hidden_weapons=", hidden_weapons, " weapon_label='", lobby._weapon_label.text, "'")
+	print("[TEST] lobby_item_sets ", ProgressData.active_update_data, " dlc_stats=", ProgressData.active_dlc_stats, " hidden_characters=", hidden, " hidden_weapons=", hidden_weapons, " weapon_label='", lobby._weapon_label.text, "'")
 	lobby._on_ReadyButton_pressed()
 
 
@@ -352,6 +361,7 @@ func _process(delta: float) -> void :
 	client_walk()
 	pet_watch()
 	proj_watch(delta)
+	eat_watch(delta)
 	push_test()
 	choice_watch()
 	pick_upgrades(delta)
@@ -643,6 +653,40 @@ func proj_watch(delta: float) -> void :
 			else:
 				out.append("%d:%d" % [projectile.lan_net_id, int(round(rad2deg(projectile.velocity.angle())))])
 	print("[TEST] ", role, "_proj wave=", RunData.current_wave, " time_left=", stepify(main._wave_timer.time_left, 0.1), " deflected=", deflected, " flying=", out, " events22/23=", sync.event_counts.get(22, 0), "/", sync.event_counts.get(23, 0))
+
+
+# EAT_TEST=1: the host feeds the hungry hungry dinosaurs; both sides log their fruits and sizes by
+# net id, the background and the fruit sprites on the floor, and the sticky grenades in flight
+# (id, state: 0 flying, 1 fusing, 2 spent; stuck to a target; position).
+var eat_log_t: = 0.0
+
+
+func eat_watch(delta: float) -> void :
+	if OS.get_environment("EAT_TEST") != "1":
+		return
+	var main = get_tree().current_scene
+	if main == null or main.filename != MenuData.game_scene or main._cleaning_up or main.get_node_or_null("LanWaveSync") == null:
+		return
+	eat_log_t += delta
+	if eat_log_t < 1.0:
+		return
+	eat_log_t = 0.0
+	var sync = main.get_node("LanWaveSync")
+	var dinos = []
+	for pet in main._entity_spawner.pets:
+		if is_instance_valid(pet) and pet is HungryHungryDinosaur:
+			if sync.is_host and main._wave_timer.wait_time - main._wave_timer.time_left > 3.0:
+				main.spawn_consumable(ItemService.get_consumable_for_tier(Tier.COMMON), pet.global_position + Vector2(60, 0), pet.global_position)
+			dinos.append("%d:fruits=%d scale=%.2f" % [pet.get_meta("lan_net_id") if pet.has_meta("lan_net_id") else 0, pet._get_fruits_eaten(), abs(pet.sprite.scale.x)])
+	var sprites = {}
+	for consumable in main._consumables:
+		if is_instance_valid(consumable) and consumable.sprite.texture != null:
+			sprites[consumable.sprite.texture.resource_path.get_file()] = true
+	var grenades = []
+	for projectile in main._player_projectiles.get_children():
+		if projectile is GrenadeMineProjectile and projectile.lan_net_id != 0:
+			grenades.append("%d:%d%s@%s" % [projectile.lan_net_id, projectile._state, "s" if projectile._stuck_target != null else "", projectile.global_position.round()])
+	print("[TEST] ", role, "_eat wave=", RunData.current_wave, " time_left=", stepify(main._wave_timer.time_left, 0.1), " dinos=", dinos, " background=", RunData.current_background.name, " sprites=", sprites.keys(), " grenades=", grenades, " events36=", sync.event_counts.get(36, 0))
 
 
 # PET_TEST=1: 5 s into the second wave, every pet on this machine (owner, scene, position, net id).
@@ -1384,7 +1428,7 @@ func log_gpe(tag: String, main: Node, wave_sync: Node) -> void :
 			if behavior is WarningChargingAttackBehavior and is_instance_valid(behavior._warning_line) and behavior._warning_line.visible:
 				warning_lines.append("%d:%d" % [net_id, int(round(rad2deg(behavior._warning_line.points[1].angle())))])
 			elif behavior is JumpAttackBehavior and behavior._land_shadow_warning != null and behavior._land_shadow_warning.visible:
-				jumps.append("%d:%s" % [net_id, behavior._land_shadow_warning.global_position.round()])
+				jumps.append("%d:%s%s" % [net_id, "left" if e.sprite.scale.x < 0 else "right", behavior._land_shadow_warning.global_position.round()])
 		for color in e._outline_colors:
 			if not color in wave_sync._managed_outline_colors:
 				extra_outlined += 1
@@ -1587,7 +1631,11 @@ func _host_step() -> void :
 			# ITEM_SETS_OFF=id,...: item sets the host switches off (in memory, not saved).
 			for item_set_id in OS.get_environment("ITEM_SETS_OFF").split(",", false):
 				ProgressData.remove_item_set(item_set_id)
-			print("[TEST] host_item_sets ", ProgressData.active_update_data)
+			# DLC_STATS_OFF=curse,evolution: the DLC stats the host switches off, the same way.
+			for dlc_stat in OS.get_environment("DLC_STATS_OFF").split(",", false):
+				ProgressData.deactivated_dlc_stats.push_back(dlc_stat)
+			ProgressData.refresh_active_update_data()
+			print("[TEST] host_item_sets ", ProgressData.active_update_data, " dlc_stats=", ProgressData.active_dlc_stats)
 			m._main_menu.left_container.get_node("LanMultiplayerButton").emit_signal("pressed")
 			var host_name = OS.get_environment("HOST_NAME") if OS.get_environment("HOST_NAME") != "" else "HostPlayer"
 			m.get_node("LanMultiplayerMenu")._name_edit.text = host_name
@@ -1791,7 +1839,8 @@ func _host_step() -> void :
 				return
 			var main = get_tree().current_scene
 			# Fresh args: vanilla's Utils.default_die_args may hold a freed killer.
-			main._players[2].die(Entity.DieArgs.new())
+			if main._players.size() > 2:
+				main._players[2].die(Entity.DieArgs.new())
 			if OS.get_environment("HOST_DIES") == "1":
 				# With the fake: Team Race's first team is out, the run ends with this wave.
 				main._players[0].die(Entity.DieArgs.new())
@@ -1990,6 +2039,14 @@ func solo_view_test() -> void :
 	print("[TEST] ", tag, " own_data_at_0=", RunData.players_data[0] == own_data, " max_hp=", RunData.get_player_max_health(0), "/", own_max_hp, " tracked_at_0=", RunData.tracked_item_effects[0] == own_tracked, " slots=", RunData.locked_shop_items.size(), " gold=", RunData.get_player_gold(0))
 	net.leave_solo_view()
 	var after_json = RB.serialize_run()
+	# The items that mutated at the wave's end (the shop marks them), per player.
+	var mutated = []
+	for pd in RunData.players_data:
+		var mutated_ids = []
+		for item in pd.recently_mutated:
+			mutated_ids.append(item.my_id)
+		mutated.append(mutated_ids)
+	print("[TEST] ", tag, " recently_mutated=", mutated)
 	print("[TEST] ", tag, " left active=", net.solo_view.active, " count=", RunData.get_player_count(), " coop=", RunData.is_coop_run, " connected=", CoopService.connected_players, " same_json=", after_json == before_json, " same_digest=", RB.digest() == before_digest, " max_hp=", RunData.get_player_max_health(index), "/", own_max_hp)
 
 

@@ -96,6 +96,7 @@ var _mouse_visible: = false
 var _weapon_grid_character_id: = ""
 # Item sets the character grid was filled with.
 var _grid_item_sets: = []
+var _grid_dlc_stats: = []
 # Where to move focus after the host confirmed the next pick: "", "weapons" or "ready".
 var _focus_on_update: = ""
 # ui_cancel closes an open dropdown on press; only a press with no dropdown open may close the
@@ -359,6 +360,7 @@ func _new_inventory(columns: int) -> GridContainer:
 
 func _fill_character_grid() -> void :
 	_grid_item_sets = ProgressData.active_update_data.duplicate()
+	_grid_dlc_stats = ProgressData.active_dlc_stats.duplicate()
 	_hovered_character = null
 	_focused_character = null
 	var elements: = []
@@ -406,7 +408,7 @@ func _refresh() -> void :
 		return
 	# The item sets changed after the lobby opened (a client normally has the host's from its
 	# welcome, before the lobby opens).
-	if _grid_item_sets != ProgressData.active_update_data:
+	if _grid_item_sets != ProgressData.active_update_data or _grid_dlc_stats != ProgressData.active_dlc_stats:
 		var focus_owner: = get_focus_owner()
 		var had_focus: = focus_owner != null and _character_grid.is_a_parent_of(focus_owner)
 		_fill_character_grid()

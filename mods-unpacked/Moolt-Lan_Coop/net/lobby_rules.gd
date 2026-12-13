@@ -8,7 +8,8 @@ extends Reference
 # pick get_pick_count of them (Survivor: 2, the same one twice is fine, as in vanilla).
 # Item sets (ProgressData.active_update_data, the host's on every peer: LanNet._apply_host_item_sets):
 # a character or starting choice from a set that is off is left out (vanilla greys them out), and
-# so is a character whose starting choices all come from such sets.
+# so is a character whose starting choices all come from such sets. The same goes for those that
+# need a DLC stat that is off (required_dlc_stat: curse or evolution, ProgressData.active_dlc_stats).
 
 
 static func get_character(character_id) -> CharacterData:
@@ -24,9 +25,11 @@ static func is_character_unlocked(character: CharacterData) -> bool:
 	return character != null and ProgressData.characters_unlocked.has(character.my_id_hash)
 
 
-# Unlocked, its item set (if any) is on, and it has a starting choice left if it has any at all.
+# Unlocked, its item set and DLC stat (if any) are on, and it has a starting choice left if it has any at all.
 static func is_character_available(character: CharacterData) -> bool:
 	if not is_character_unlocked(character) or ItemService.get_disabled_required_update(character) != null:
+		return false
+	if ItemService.get_disabled_required_dlc_stat(character) != "":
 		return false
 	return get_all_starting_choices(character).empty() or not get_starting_choices(character).empty()
 
@@ -39,8 +42,11 @@ static func get_available_characters() -> Array:
 	return result
 
 
-# False for a weapon or item from an item set that is off (vanilla weapon_selection).
+# False for a weapon or item from an item set that is off (vanilla weapon_selection), or one that
+# needs a DLC stat that is off.
 static func is_choice_available(choice: ItemParentData) -> bool:
+	if ItemService.get_disabled_required_dlc_stat(choice) != "":
+		return false
 	var update_data: UpdateData = ItemService.get_update_data_by_item_id(choice)
 	return update_data == null or ProgressData.has_item_set(update_data.id)
 

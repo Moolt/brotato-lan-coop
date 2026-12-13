@@ -197,6 +197,7 @@ func host(port: int = - 1) -> int:
 	lobby_settings = NetProtocol.default_lobby_settings()
 	lobby_settings.scaling = config.scaling.duplicate()
 	lobby_settings.item_sets = ProgressData.active_update_data.duplicate()
+	lobby_settings.dlc_stats = ProgressData.active_dlc_stats.duplicate()
 	_apply_lobby_settings({"zone": config.last_zone, "difficulty": config.last_difficulty, "choice_time": config.last_choice_time, "scaling_preset": config.last_scaling_preset, "mode": config.last_mode, "share_materials": config.last_share_materials, "share_crates": config.last_share_crates})
 	_apply_multiplayer_unlocks()
 	progress.start()
@@ -667,7 +668,7 @@ remote func _rpc_hello(hello) -> void :
 	players.append(entry)
 	_rejoin_tokens[sender] = _new_rejoin_token()
 	ModLoaderLog.info("%s joined as player %d" % [entry.name, entry.player_index], NetProtocol.MOD_ID)
-	rpc_id(sender, "_rpc_welcome", entry.player_index, _rejoin_tokens[sender], lobby_settings.item_sets)
+	rpc_id(sender, "_rpc_welcome", entry.player_index, _rejoin_tokens[sender], lobby_settings.item_sets, lobby_settings.dlc_stats)
 	_broadcast_lobby_state()
 
 
@@ -688,7 +689,7 @@ func _rejoin(entry: Dictionary, peer_id: int) -> void :
 		if wave_sync != null:
 			wave_sync.on_player_left(entry.player_index, old_peer_id)
 	ModLoaderLog.info("%s rejoined as player %d" % [entry.name, entry.player_index], NetProtocol.MOD_ID)
-	rpc_id(peer_id, "_rpc_welcome", entry.player_index, token, lobby_settings.item_sets)
+	rpc_id(peer_id, "_rpc_welcome", entry.player_index, token, lobby_settings.item_sets, lobby_settings.dlc_stats)
 	_broadcast_lobby_state(true)
 	rpc_id(peer_id, "_rpc_mode_state", mode.serial, mode.id, mode.state)
 	# The next wave's run is waiting for acks.
@@ -727,9 +728,9 @@ remote func _rpc_update_player(changes) -> void :
 
 # RPCs: host -> client
 
-# item_sets: the host's (lobby_settings.item_sets), so the lobby opens with the session's
+# item_sets, dlc_stats: the host's (lobby_settings), so the lobby opens with the session's
 # characters; the lobby state that follows carries them too.
-remote func _rpc_welcome(player_index, rejoin_token, item_sets) -> void :
+remote func _rpc_welcome(player_index, rejoin_token, item_sets, dlc_stats) -> void :
 	if not is_client or get_tree().get_rpc_sender_id() != HOST_PEER_ID or typeof(rejoin_token) != TYPE_INT:
 		return
 	joined = true
@@ -738,7 +739,7 @@ remote func _rpc_welcome(player_index, rejoin_token, item_sets) -> void :
 	config.rejoin_token = rejoin_token
 	config.save_config()
 	_apply_multiplayer_unlocks()
-	_apply_host_item_sets(item_sets)
+	_apply_host_item_sets(item_sets, dlc_stats)
 	progress.start()
 	ModLoaderLog.info("Joined lobby as player %d" % local_player_index, NetProtocol.MOD_ID)
 	emit_signal("joined_lobby")
@@ -875,7 +876,7 @@ remote func _rpc_lobby_state(new_players, new_settings) -> void :
 		return
 	players = new_players
 	lobby_settings = new_settings
-	_apply_host_item_sets(lobby_settings.get("item_sets"))
+	_apply_host_item_sets(lobby_settings.get("item_sets"), lobby_settings.get("dlc_stats"))
 	var me = _get_player_by_peer(get_tree().get_network_unique_id())
 	if me != null:
 		local_player_index = me.player_index
@@ -1309,16 +1310,19 @@ func _apply_multiplayer_unlocks() -> void :
 		ProgressData.set(key, unlocks[key])
 
 
-# Client: the host's item sets apply to the session (lobby, run builder and every run). Vanilla's
-# "Continue" applies a run's sets the same way; the own selection (deactivated_update_data) stays
-# untouched and comes back on leave (_end_session).
-func _apply_host_item_sets(host_item_sets) -> void :
+# Client: the host's item sets and DLC stats (curse, evolution) apply to the session (lobby, run
+# builder and every run). Vanilla's "Continue" applies a run's the same way; the own selection
+# (deactivated_update_data, deactivated_dlc_stats) stays untouched and comes back on leave
+# (_end_session).
+func _apply_host_item_sets(host_item_sets, host_dlc_stats) -> void :
 	var item_sets: = NetProtocol.get_valid_item_sets(host_item_sets)
-	if item_sets == ProgressData.active_update_data:
+	var dlc_stats: = NetProtocol.get_valid_dlc_stats(host_dlc_stats, item_sets)
+	if item_sets == ProgressData.active_update_data and dlc_stats == ProgressData.active_dlc_stats:
 		return
 	ProgressData.apply_run_update_data(item_sets)
+	ProgressData.apply_run_dlc_stats(dlc_stats)
 	ItemService.init_unlocked_pool()
-	ModLoaderLog.info("Using the host's item sets: %s" % str(item_sets), NetProtocol.MOD_ID)
+	ModLoaderLog.info("Using the host's item sets: %s, DLC stats: %s" % [str(item_sets), str(dlc_stats)], NetProtocol.MOD_ID)
 
 
 func _restore_own_unlocks() -> void :
@@ -1341,10 +1345,9 @@ func _save_own_progress(stay: bool) -> void :
 		_apply_multiplayer_unlocks()
 
 
-# Vanilla's InputService hides the mouse cursor on every input in a coop run with more than one
-# player (couch coop shares one mouse). In a session every machine has a single player, so
-# InputService's _input is off and _input below applies its solo rule instead: mouse input shows
-# the cursor, keyboard and gamepad input hide it.
+# In a session every machine has a single player, so InputService's _input (which has its own
+# rules for coop runs) is off and _input below applies its solo rule instead: mouse input shows
+# the cursor, keyboard and gamepad input hide it. It also reports the local player's input type.
 func _set_solo_mouse(value: bool) -> void :
 	InputService.set_process_input(not value)
 	set_process_input(value)

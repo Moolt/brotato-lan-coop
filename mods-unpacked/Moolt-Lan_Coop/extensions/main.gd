@@ -405,6 +405,9 @@ func _check_for_pause() -> void :
 	if _skip_pause_check:
 		_skip_pause_check = false
 		return
+	# As vanilla: not while a meca upgrade's effect is being chosen (the solo upgrades screen).
+	if LanGame.get_lan_net().solo_view.active and _upgrades_ui.is_choosing_meca_upgrade():
+		return
 	for player_index in RunData.get_player_count():
 		var remapped_device = CoopService.get_remapped_player_device(player_index)
 		if remapped_device >= 0 and Input.is_action_just_released("ui_pause_%s" % remapped_device):
@@ -541,6 +544,14 @@ func despawn_consumable(consumable: Consumable) -> void :
 
 static func _lan_is_evolution_consumable(consumable_data: Resource) -> bool:
 	return consumable_data != null and (consumable_data.my_id_hash == Keys.consumable_mutation_fruit_hash or consumable_data.my_id_hash == Keys.consumable_meca_parts_hash)
+
+
+# Meca and mutant fruit left at the end of a wave may fly to a player whose items attract them
+# (random). The host rolls; clients get its choice as the fruit's attraction (LanWaveSync).
+func _try_attract_evolution_fruit(consumable: Consumable) -> void :
+	if _lan_is_client():
+		return
+	._try_attract_evolution_fruit(consumable)
 
 
 func on_structure_wanted_to_spawn_fruit(pos: Vector2) -> void :
@@ -738,7 +749,7 @@ func _lan_get_own_pending(lan_net: Node) -> Array:
 
 	for consumable_id in own[1]:
 		var consumable_to_process = UpgradesUI.ConsumableToProcess.new()
-		consumable_to_process.consumable_data = ItemService.get_element_safe(ItemService.consumables, consumable_id)
+		consumable_to_process.consumable_data = LanGame.get_zone_consumable(consumable_id)
 		consumable_to_process.player_index = 0
 		consumables.append(consumable_to_process)
 		container.consumables.add_element(consumable_to_process.consumable_data)

@@ -7,6 +7,10 @@ extends Reference
 
 const LobbyRules = preload("res://mods-unpacked/Moolt-Lan_Coop/net/lobby_rules.gd")
 
+# Added to the run state: per player, the indices in items of PlayerRunData.recently_mutated (the
+# items that mutated at the end of the wave). The shop marks and sorts them; the save leaves them out.
+const RECENTLY_MUTATED_KEY: = "lan_recently_mutated"
+
 
 # Host: fills RunData from the lobby entries (sorted by player_index) and settings.
 static func build_run(players: Array, settings: Dictionary) -> void :
@@ -42,6 +46,7 @@ static func build_run(players: Array, settings: Dictionary) -> void :
 	RunData.init_events_nightmare()
 	RunData.enabled_dlcs = ProgressData.available_dlc_ids.duplicate()
 	RunData.active_update_data_ids = ProgressData.active_update_data.duplicate()
+	RunData.active_dlc_stats = ProgressData.active_dlc_stats.duplicate()
 	ItemService.init_unlocked_pool()
 	for effect in difficulty.effects:
 		effect.apply(0)
@@ -52,9 +57,32 @@ static func build_run(players: Array, settings: Dictionary) -> void :
 	RunData.current_run_accessibility_settings = ProgressData.settings.enemy_scaling.duplicate()
 
 
-# The current run as JSON text, exactly as vanilla writes it into the run save.
+# The current run as JSON text, as vanilla writes it into the run save, plus RECENTLY_MUTATED_KEY.
 static func serialize_run() -> String:
-	return JSON.print(ProgressDataLoaderV3.new().serialize_run_state(ProgressData.get_run_state()))
+	var state: Dictionary = ProgressDataLoaderV3.new().serialize_run_state(ProgressData.get_run_state())
+	var recently_mutated: = []
+	for player_data in RunData.players_data:
+		var indices: = []
+		for item in player_data.recently_mutated:
+			var index: int = player_data.items.find(item)
+			if index >= 0:
+				indices.append(index)
+		recently_mutated.append(indices)
+	state[RECENTLY_MUTATED_KEY] = recently_mutated
+	return JSON.print(state)
+
+
+static func _restore_recently_mutated(recently_mutated) -> void :
+	if typeof(recently_mutated) != TYPE_ARRAY:
+		return
+	for player_index in min(recently_mutated.size(), RunData.players_data.size()):
+		var player_data = RunData.players_data[player_index]
+		if typeof(recently_mutated[player_index]) != TYPE_ARRAY:
+			continue
+		for index in recently_mutated[player_index]:
+			# JSON numbers are floats.
+			if typeof(index) == TYPE_REAL and index >= 0 and index < player_data.items.size():
+				player_data.recently_mutated.append(player_data.items[int(index)])
 
 
 # Replaces RunData with a run from serialize_run(), following vanilla's load path
@@ -79,6 +107,7 @@ static func apply_run(run_json: String) -> bool:
 					state[key][i] = int(state[key][i])
 	RunData.reset()
 	RunData.resume_from_state(state)
+	_restore_recently_mutated(parsed.result.get(RECENTLY_MUTATED_KEY))
 	return true
 
 
@@ -164,7 +193,7 @@ static func _curse_locked_items(player_index: int) -> void :
 			continue
 
 		if Utils.get_chance_success((RunData.players_data[player_index].curse_locked_shop_items_pity + curse_locked_items) / 100.0):
-			if "abyssal_terrors" in RunData.enabled_dlcs:
+			if ProgressData.is_curse_active():
 				var dlc_data = ItemService.get_dlc_data_by_id("abyssal_terrors")
 				if dlc_data:
 					has_cursed_an_item = true

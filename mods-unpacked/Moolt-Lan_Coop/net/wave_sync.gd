@@ -171,7 +171,7 @@ const EVENT_PROJECTILE_FROM: = 28
 # Primal Dread visuals (polled on the host per tick, see _check_entity_visuals):
 # [code, net id, behaviour index, shown, line end]: a charge's warning line (velociraptor).
 const EVENT_WARNING_LINE: = 29
-# [code, net id, behaviour index, start, target, flipped]: a jump starts (dimetrodon,
+# [code, net id, behaviour index, start, target, faces left]: a jump starts (dimetrodon,
 # carnotaurus); clients play its shadow and landing marker.
 const EVENT_JUMP: = 30
 # [code, net id, [colour html, ...]]: an enemy's other outlines (percent damage taken: blood
@@ -186,6 +186,9 @@ const EVENT_CARBON_ARROW: = 33
 const EVENT_PROJECTILE_LOOK: = 34
 # [code, net id, evolution]: an evil mob ate enough materials and evolved.
 const EVENT_EVOLVE_MOB: = 35
+# [code, id, pos, target kind, target id, offset, fuse time]: a sticky grenade stuck to something
+# or came to rest, and its fuse burns.
+const EVENT_GRENADE_FUSE: = 36
 # A warning line's end point is sent again when it turned more than this (radians).
 const WARNING_LINE_RESEND_ANGLE: = 0.05
 # Puddle kinds (extensions/global/gpe_spawner.gd).
@@ -226,7 +229,8 @@ var _entities: = {}
 var _enemy_outlines: = []
 # The outline colours the flags and the evolution manage (EVENT_OUTLINES sends the others).
 var _managed_outline_colors: = []
-# Host: net id -> the Pursuer's sprite scale last sent (it grows when boosted).
+# Host: net id -> the size last sent: a Pursuer's sprite scale (it grows when boosted), the fruits a
+# hungry hungry dinosaur ate (it grows with them).
 var _entity_sizes: = {}
 # Client: net id -> pivot directions and angles from the host, until the copy has as many pivots
 # (the DLC's eel adds its own when its phase changes).
@@ -252,7 +256,7 @@ var _foot_states: = {}
 # every machine), for entities that have any; host: also the state last sent per behaviour.
 var _visual_behaviors: = {}
 var _visual_states: = {}
-# Client: running jumps, net id -> {behavior, time}.
+# Client: running jumps, net id -> {behavior, time, faces_left}.
 var _jumps: = {}
 # Net id -> the extra outline colours (html) last sent (host) or shown (client).
 var _extra_outlines: = {}
@@ -690,7 +694,7 @@ func _check_entity_visuals() -> void :
 					_events.append([EVENT_WARNING_LINE, net_id, i, line.visible, end])
 			elif behavior is JumpAttackBehavior:
 				if behavior._is_jumping and states[i] != true:
-					_events.append([EVENT_JUMP, net_id, i, behavior._start_position, behavior._target_position, entity.sprite.flip_h])
+					_events.append([EVENT_JUMP, net_id, i, behavior._start_position, behavior._target_position, entity.sprite.scale.x < 0])
 				states[i] = behavior._is_jumping
 		_visual_states[net_id] = states
 
@@ -852,6 +856,15 @@ func _send_projectile_from(projectile: Node) -> void :
 	_events.append([EVENT_PROJECTILE_FROM, projectile.lan_net_id, from.get_meta("lan_net_id"), target[0], target[1]])
 
 
+# Called by the grenade_mine_projectile.gd extension when a grenade's fuse starts. One not sent yet
+# (the copy a piercing grenade leaves on a target) gets it right after its spawn event.
+func on_grenade_fuse(projectile: Node) -> void :
+	if _pending_projectiles.has(projectile) or _projectiles.get(projectile.lan_net_id) != projectile:
+		return
+	var target: = _get_target_ref(projectile._stuck_target)
+	_events.append([EVENT_GRENADE_FUSE, projectile.lan_net_id, projectile.global_position, target[0], target[1], projectile._stick_offset, projectile._fuse])
+
+
 func _flush_pending_projectiles() -> void :
 	for projectile in _pending_projectiles:
 		if not is_instance_valid(projectile) or projectile.lan_net_id == 0:
@@ -877,7 +890,11 @@ func _flush_pending_projectiles() -> void :
 			_send_projectile_from(projectile)
 		if projectile.has_meta(CarbonBowWeapon.PROJECTILE_STAT_META) and projectile._sprite.texture != null:
 			_events.append([EVENT_PROJECTILE_LOOK, projectile.lan_net_id, projectile._sprite.texture.resource_path, projectile._sprite.scale.x])
-	_pending_projectiles.clear()
+	var sent: = _pending_projectiles
+	_pending_projectiles = []
+	for projectile in sent:
+		if is_instance_valid(projectile) and projectile is GrenadeMineProjectile and projectile._state == GrenadeMineProjectile.State.FUSING:
+			on_grenade_fuse(projectile)
 
 
 func _on_host_entity_animation(anim_name: String, entity: Node) -> void :
@@ -1164,7 +1181,7 @@ func _build_snapshot() -> PoolByteArray:
 					flags |= outline[0]
 			if entity.get("is_full") == true:
 				flags |= ENTITY_FLAG_FULL
-			if (entity.get("sprite_full") != null or entity is Brachiosaurus or entity is Tyranosaurus) and entity.sprite.scale.x < 0:
+			if _has_own_facing(entity) and entity.sprite.scale.x < 0:
 				flags |= ENTITY_FLAG_MIRRORED
 			if not entity._outline_colors.empty() or _extra_outlines.has(net_id):
 				_check_extra_outlines(net_id, entity)
@@ -1176,7 +1193,17 @@ func _build_snapshot() -> PoolByteArray:
 		if entity is Pursuer and _entity_sizes.get(net_id) != entity.sprite.scale.y:
 			_entity_sizes[net_id] = entity.sprite.scale.y
 			_events.append([EVENT_ENTITY_SIZE, net_id, entity.sprite.scale.y])
+		elif entity is HungryHungryDinosaur and _entity_sizes.get(net_id) != float(entity._get_fruits_eaten()):
+			_entity_sizes[net_id] = float(entity._get_fruits_eaten())
+			_events.append([EVENT_ENTITY_SIZE, net_id, _entity_sizes[net_id]])
 	return buffer.data_array
+
+
+# Enemies that don't turn with their movement (update_animation): lungs and plants face a random
+# way, the enigmacursor and the plants turn to their target, the T-rex too, the brachiosaurus into
+# the map. The snapshot says which way.
+func _has_own_facing(enemy: Node) -> bool:
+	return not enemy.mirror_sprite_with_movement or enemy.get("sprite_full") != null or enemy is Brachiosaurus
 
 
 
@@ -1354,12 +1381,7 @@ func _apply_entity_flags(entity, flags: int) -> void :
 			if entity.is_full != full:
 				entity.is_full = full
 				entity.sprite.texture = entity.sprite_full if full else entity._original_texture
-			var mirrored: = (flags & ENTITY_FLAG_MIRRORED) != 0
-			if (entity.sprite.scale.x < 0) != mirrored:
-				entity.sprite.scale.x = - entity.sprite.scale.x
-		# The brachiosaurus faces into the map from the edge it came from.
-		# The brachiosaurus faces into the map, the T-rex towards its target.
-		if (entity is Brachiosaurus or entity is Tyranosaurus) and (entity.sprite.scale.x < 0) != ((flags & ENTITY_FLAG_MIRRORED) != 0):
+		if _has_own_facing(entity) and (entity.sprite.scale.x < 0) != ((flags & ENTITY_FLAG_MIRRORED) != 0):
 			entity.sprite.scale.x = - entity.sprite.scale.x
 		if entity.get("angry_sound") != null:
 			var angry: = (flags & ENTITY_FLAG_ANGRY) != 0
@@ -1414,6 +1436,8 @@ func on_events(events: Array) -> void :
 			_client_carbon_arrow(event)
 		elif event[0] == EVENT_PROJECTILE_LOOK and event.size() == 4:
 			_client_projectile_look(event)
+		elif event[0] == EVENT_GRENADE_FUSE and event.size() == 7:
+			_client_grenade_fuse(event)
 		elif event[0] == EVENT_EVOLVE_MOB and event.size() == 3:
 			_client_evolve_mob(event)
 		elif event[0] == EVENT_ITEM_DESPAWN and event.size() == 2:
@@ -1852,23 +1876,21 @@ func _client_warning_line(event: Array) -> void :
 
 
 # As JumpAttackBehavior._try_start_jump without the move (the snapshot brings the arc): the
-# landing marker and the flip now, the shadow in _update_jumps.
+# landing marker now, the facing and the shadow in _update_jumps.
 func _client_jump(event: Array) -> void :
-	# [EVENT_JUMP, net id, behaviour index, start, target, flipped]
+	# [EVENT_JUMP, net id, behaviour index, start, target, faces left]
 	if typeof(event[1]) != TYPE_INT or typeof(event[2]) != TYPE_INT or typeof(event[3]) != TYPE_VECTOR2 or typeof(event[4]) != TYPE_VECTOR2 or typeof(event[5]) != TYPE_BOOL:
 		return
 	var behavior = _get_visual_behavior(event[1], event[2])
 	if not behavior is JumpAttackBehavior:
 		return
-	var entity = _entities.get(event[1])
-	entity.sprite.flip_h = event[5]
 	if behavior._shadow != null and not _jumps.has(event[1]):
 		behavior._ground_position = behavior._shadow.position
 	behavior._target_position = event[4]
 	if behavior._land_shadow_warning != null:
 		behavior._land_shadow_warning.global_position = event[4]
 		behavior._land_shadow_warning.visible = true
-	_jumps[event[1]] = {"behavior": behavior, "time": 0.0}
+	_jumps[event[1]] = {"behavior": behavior, "time": 0.0, "faces_left": event[5]}
 
 
 # JumpAttackBehavior._process_jump's shadow and marker, and its landing (sound, marker off).
@@ -1882,6 +1904,9 @@ func _update_jumps(delta: float) -> void :
 		if not is_instance_valid(behavior) or entity == null or not is_instance_valid(entity) or entity.dead:
 			var _erased = _jumps.erase(net_id)
 			continue
+		# Every tick: _update_puppets still shows the last steps before the jump, and turns the
+		# sprite with them.
+		entity.sprite.scale.x = - abs(entity.sprite.scale.x) if jump.faces_left else abs(entity.sprite.scale.x)
 		jump.time += delta
 		if jump.time < behavior.jump_delay:
 			continue
@@ -2060,7 +2085,24 @@ func _client_projectile_stop(event: Array) -> void :
 	if projectile == null or not is_instance_valid(projectile) or projectile.lan_net_id != event[1]:
 		return
 	projectile.global_position = event[2]
+	if projectile.has_method("lan_end"):
+		projectile.lan_end()
+		return
 	projectile.stop()
+
+
+func _client_grenade_fuse(event: Array) -> void :
+	# [EVENT_GRENADE_FUSE, net_id, pos, target kind, target id, offset, fuse time]
+	for i in [1, 3, 4]:
+		if typeof(event[i]) != TYPE_INT:
+			return
+	if typeof(event[2]) != TYPE_VECTOR2 or typeof(event[5]) != TYPE_VECTOR2 or typeof(event[6]) != TYPE_REAL:
+		return
+	var projectile = _projectiles.get(event[1])
+	if projectile == null or not is_instance_valid(projectile) or projectile.lan_net_id != event[1] or not projectile.has_method("lan_apply_fuse"):
+		return
+	var target = _entities.get(event[4]) if event[3] == TARGET_ENTITY else null
+	projectile.lan_apply_fuse(event[2], target if is_instance_valid(target) else null, event[5], event[6])
 
 
 func _client_animation(event: Array) -> void :
@@ -2103,13 +2145,21 @@ func _apply_pivots(net_id: int) -> void :
 	var _erased = _pending_pivots.erase(net_id)
 
 
-# A Pursuer grown (or shrunk back, the DLC's anglerfish) on the host. set_size adds to the size.
+# A Pursuer grown (or shrunk back, the DLC's anglerfish) on the host; set_size adds to the size. Or
+# a hungry hungry dinosaur that ate.
 func _client_entity_size(event: Array) -> void :
-	# [EVENT_ENTITY_SIZE, net_id, sprite scale]
+	# [EVENT_ENTITY_SIZE, net_id, sprite scale (dinosaur: fruits eaten)]
 	if typeof(event[1]) != TYPE_INT or typeof(event[2]) != TYPE_REAL:
 		return
 	var entity = _entities.get(event[1])
-	if entity == null or not is_instance_valid(entity) or entity.dead or not entity is Pursuer:
+	if entity == null or not is_instance_valid(entity) or entity.dead:
+		return
+	if entity is HungryHungryDinosaur and entity._effect is HungryHungryDinosaurEffect:
+		# Its effect in the own copy of the run, which the host's replaces at the end of the wave.
+		entity._effect.fruits_eaten = int(event[2])
+		entity._update_size()
+		return
+	if not entity is Pursuer:
 		return
 	if abs(event[2] - entity.sprite.scale.y) > 0.001:
 		entity.set_size(event[2] - entity.sprite.scale.y)
@@ -2139,6 +2189,9 @@ func _client_damage(event: Array) -> void :
 	# Unit.take_damage: flash on damage, hurt / crit / dodge sound.
 	if value > 0:
 		unit.flash()
+	# A hit taken by the hit protection uses one up (the HUD shows the count).
+	if unit is Player and (flags & DAMAGE_PROTECTED) != 0 and unit._hit_protection > 0:
+		unit._hit_protection -= 1
 	var sounds = unit.hurt_sounds
 	if is_dodge:
 		sounds = unit.dodge_sounds
@@ -2201,7 +2254,7 @@ func _client_item_drop(event: Array) -> void :
 		if not event[3].empty() and ResourceLoader.exists(event[3]):
 			texture = load(event[3])
 	else:
-		consumable_data = LanGame.get_consumable(event[4])
+		consumable_data = LanGame.get_zone_consumable(event[4])
 		if consumable_data == null:
 			return
 		texture = consumable_data.icon
@@ -2232,7 +2285,11 @@ func _client_item_attract(event: Array) -> void :
 	if typeof(event[1]) != TYPE_INT or typeof(event[2]) != TYPE_INT or typeof(event[3]) != TYPE_INT:
 		return
 	var item = _items.get(event[1])
-	if item == null or not is_instance_valid(item) or _main._cleaning_up:
+	if item == null or not is_instance_valid(item):
+		return
+	# At the end of the wave every machine sends its items off itself, except for the meca and
+	# mutant fruit (main._try_attract_evolution_fruit).
+	if _main._cleaning_up and (not item is Consumable or item.should_be_picked_up_at_end_of_wave()):
 		return
 	var target = null
 	if event[2] == TARGET_PLAYER and event[3] >= 0 and event[3] < _main._players.size():
@@ -2317,7 +2374,7 @@ func _client_crate_to_process(event: Array) -> void :
 		return
 	if event[1] < 0 or event[1] >= _main._players.size():
 		return
-	var consumable_data = LanGame.get_consumable(event[2])
+	var consumable_data = LanGame.get_zone_consumable(event[2])
 	if consumable_data != null:
 		_main._things_to_process_player_containers[event[1]].consumables.add_element(consumable_data)
 		# Mutation fruit and meca parts: shown until the wave ends (main._clear_displayed_consumables_ui).
@@ -2408,6 +2465,8 @@ func _update_puppets(delta: float) -> void :
 		# Enemy._physics_process (off on copies) slows the animations with the enemy time factor.
 		if entity is Enemy:
 			entity._apply_time_factor_to_animation(entity.get_time_factor())
+			if entity is Brachiosaurus:
+				entity._brachiosaurus_animation_player.playback_speed = entity.get_time_factor()
 			# A charging oviraptor or iguanodon faces along its path, as the host's behaviour
 			# turns it (upright when it runs left). Not on the step where the host moved it up or
 			# down to its lane.

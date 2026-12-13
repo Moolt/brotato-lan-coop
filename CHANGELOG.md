@@ -4,6 +4,18 @@ What each release changed, for players. The newest release is at the top. Each r
 
 ## [Unreleased]
 
+### Changed
+- Works with Brotato **1.2.0.6** and no longer with 1.2.0.1 (the last release for 1.2.0.1 is 2.0.0). Everyone in a session needs the same game and mod version.
+- The host's new switches for curse and evolution (item sets page) apply to everyone in the session. Characters and starting weapons that need a switched-off one don't show in the lobby.
+
+### Fixed
+- Sticky grenades stick, fly on and explode where they do for the host.
+- The hungry hungry dinosaur grows for every player as it eats.
+- Fruit and crates look as they should in the jungle and the Abyss for every player.
+- Jumping dinosaurs and the enigmacursor face the right way for every player.
+- The shop marks the items that mutated at the end of the wave.
+- The HUD counts down your hit protection for every player, not only for the host.
+
 ## [2.0.0] - 2026-11-05
 
 ### Added

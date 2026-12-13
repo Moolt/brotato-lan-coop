@@ -8,7 +8,7 @@
 # Change them later by adding or removing <copy>/<id>.dlc.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-vanilla="${VANILLA:-$repo/../Game/1.2.0.1/Decompiled}"
+vanilla="${VANILLA:-$repo/../Game/1.2.0.6/Decompiled}"
 target="${1:?usage: $0 <target dir>}"
 
 if [ -e "$target" ]; then

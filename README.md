@@ -29,7 +29,7 @@ A [Brotato](https://store.steampowered.com/app/1942280/Brotato/) mod that adds *
 
 ## Requirements
 
-- **Brotato 1.2.0.1.** You need to own the game; this repo contains no game files. For Brotato 1.1.15.4, use [release 1.12.3](https://github.com/Moolt/brotato-lan-coop/releases/tag/v1.12.3).
+- **Brotato 1.2.0.6.** You need to own the game; this repo contains no game files. For Brotato 1.2.0.1, use [release 2.0.0](https://github.com/Moolt/brotato-lan-coop/releases/tag/v2.0.0); for 1.1.15.4, [release 1.12.3](https://github.com/Moolt/brotato-lan-coop/releases/tag/v1.12.3).
 - **Everyone needs the same setup:** the same game version, the same mod version, and the same DLCs enabled. The host turns away players whose setup differs and tells them why.
 - All PCs on the same local network (LAN or WiFi).
 
@@ -127,7 +127,7 @@ The mod is developed against a local decompiled copy of the game (made with [GDR
 
 ```
 brotato-multiplayer/
-├── Game/1.2.0.1/
+├── Game/1.2.0.6/
 │   ├── Brotato/         # the installed game (GOG), with the DLC marker files
 │   └── Decompiled/      # decompiled Brotato project, opened in a Godot 3.x editor
 │       ├── mods-unpacked/Moolt-Lan_Coop -> ../../../../brotato-lan-coop/mods-unpacked/Moolt-Lan_Coop
@@ -137,7 +137,7 @@ brotato-multiplayer/
 └── brotato-lan-coop/    # this repo
 ```
 
-Since 1.2.0.1 both DLCs are inside the game's `Brotato.pck`, so the decompiled project has their content too. Create the symlinks from inside `Game/1.2.0.1/Decompiled/`:
+Since 1.2.0.1 both DLCs are inside the game's `Brotato.pck`, so the decompiled project has their content too. Create the symlinks from inside `Game/1.2.0.6/Decompiled/`:
 
 ```bash
 ln -s ../../../../brotato-lan-coop/mods-unpacked/Moolt-Lan_Coop mods-unpacked/Moolt-Lan_Coop
